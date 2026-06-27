@@ -32,6 +32,34 @@ describe('JSON pretty by Middleware', () => {
 }`)
   })
 
+  it('Should return pretty JSON output when force is true', async () => {
+    const app = new Hono()
+    app.use('*', prettyJSON({ force: true }))
+    app.get('/', (c) => {
+      return c.json({ message: 'Hono!' })
+    })
+
+    const res = await app.request('http://localhost/')
+    expect(res).not.toBeNull()
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe(`{
+  "message": "Hono!"
+}`)
+  })
+
+  it('Should not pretty print non-JSON responses when force is true', async () => {
+    const app = new Hono()
+    app.use('*', prettyJSON({ force: true }))
+    app.get('/', (c) => {
+      return c.text('Hono!')
+    })
+
+    const res = await app.request('http://localhost/')
+    expect(res).not.toBeNull()
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('Hono!')
+  })
+
   it('Should return pretty JSON output when middleware received custom query', async () => {
     const targetQuery = 'format'
 
