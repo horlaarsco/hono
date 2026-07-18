@@ -4,7 +4,7 @@
  */
 
 import type { FC, PropsWithChildren } from '../'
-import type { CssClassName, CssVariableType } from '../../helper/css/common'
+import type { ClassNameSlug, CssClassName, CssVariableType } from '../../helper/css/common'
 import {
   CLASS_NAME,
   DEFAULT_STYLE_ID,
@@ -18,6 +18,7 @@ import {
   viewTransitionCommon,
 } from '../../helper/css/common'
 export { rawCssString } from '../../helper/css/common'
+export type { ClassNameSlug } from '../../helper/css/common'
 
 const splitRule = (rule: string): string[] => {
   const result: string[] = []
@@ -168,7 +169,13 @@ interface DefaultContextType {
  * `createCssContext` is an experimental feature.
  * The API might be changed.
  */
-export const createCssContext = ({ id }: { id: Readonly<string> }): DefaultContextType => {
+export const createCssContext = ({
+  id,
+  classNameSlug,
+}: {
+  id: Readonly<string>
+  classNameSlug?: ClassNameSlug
+}): DefaultContextType => {
   const [cssObject, Style] = createCssJsxDomObjects({ id })
 
   const newCssClassNameObject = (cssClassName: CssClassName): string => {
@@ -177,7 +184,7 @@ export const createCssContext = ({ id }: { id: Readonly<string> }): DefaultConte
   }
 
   const css: CssType = (strings, ...values) => {
-    return newCssClassNameObject(cssCommon(strings, values))
+    return newCssClassNameObject(cssCommon(strings, values, classNameSlug))
   }
 
   const cx: CxType = (...args) => {
@@ -187,14 +194,15 @@ export const createCssContext = ({ id }: { id: Readonly<string> }): DefaultConte
     return css(Array(args.length).fill('') as any, ...args)
   }
 
-  const keyframes: KeyframesType = keyframesCommon
+  const keyframes: KeyframesType = (strings, ...values) =>
+    keyframesCommon(strings, values, classNameSlug)
 
   const viewTransition: ViewTransitionType = ((
     strings: TemplateStringsArray | string | undefined,
     ...values: CssVariableType[]
   ) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return newCssClassNameObject(viewTransitionCommon(strings as any, values))
+    return newCssClassNameObject(viewTransitionCommon(strings as any, values, classNameSlug))
   }) as ViewTransitionType
 
   return {

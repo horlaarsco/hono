@@ -204,6 +204,76 @@ describe('CSS Helper', () => {
         '<style id="context1">.css-2458908649{background-color:blue}</style><style id="context2">.css-960045552{background-color:red}</style><h1 class="css-2458908649">Hello!</h1><h1 class="css-960045552">Hello!</h1>'
       )
     })
+
+    it('Should customize generated names and expose labels and styles', async () => {
+      const calls: [string, string, string][] = []
+      const { css, keyframes, viewTransition, Style } = createCssContext({
+        id: 'custom',
+        classNameSlug: (hash, label, style) => {
+          calls.push([hash, label, style])
+          return label || hash
+        },
+      })
+      const animation = keyframes`/*fade*/ from { opacity: 0 } to { opacity: 1 }`
+      const transition = viewTransition`/*swap*/ ::view-transition-old() { opacity: 0 }`
+      const className = css`
+        /*button*/
+        animation: ${animation};
+        ${transition} color: red;
+      `
+
+      expect(calls).toEqual([
+        [expect.stringMatching(/^css-\d+$/), 'fade', 'from{opacity:0}to{opacity:1}'],
+        [expect.stringMatching(/^css-\d+$/), 'swap', '::view-transition-old(){opacity:0}'],
+        [
+          expect.stringMatching(/^css-\d+$/),
+          'button',
+          'animation:fade;view-transition-name:swap;color:red',
+        ],
+      ])
+      expect(
+        await toString(
+          <>
+            <Style />
+            <div class={className} />
+          </>
+        )
+      ).toBe(
+        '<style id="custom">.button{animation:fade;view-transition-name:swap;color:red}@keyframes fade{from{opacity:0}to{opacity:1}}::view-transition-old(swap){opacity:0}</style><div class="button"></div>'
+      )
+    })
+
+    it('Should pass an empty label and preserve the default hash', async () => {
+      const classNameSlug = vi.fn((hash: string) => hash)
+      const { css, Style } = createCssContext({ id: 'default-hash', classNameSlug })
+      const className = css`
+        color: red;
+      `
+
+      expect(classNameSlug).toHaveBeenCalledWith('css-3142110215', '', 'color:red')
+      expect(await toString(<Style>{className}</Style>)).toBe(
+        '<style id="default-hash">color:red</style>'
+      )
+      expect(`${await className}`).toBe('css-3142110215')
+    })
+
+    it('Should warn and fall back when a customized name is unsafe', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { css } = createCssContext({
+        id: 'invalid',
+        classNameSlug: () => 'bad name}body{color:red',
+      })
+      const className = css`
+        color: red;
+      `
+
+      expect(`${await className}`).toBe('css-3142110215')
+      expect(warn).toHaveBeenCalledWith(
+        'Invalid CSS identifier from classNameSlug:',
+        'bad name}body{color:red'
+      )
+      warn.mockRestore()
+    })
   })
 
   describe('with application', () => {

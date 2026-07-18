@@ -49,6 +49,55 @@ const toHash = (str: string): string => {
   return 'css-' + out
 }
 
+export type ClassNameSlug = (hash: string, label: string, style: string) => string
+
+const isNameStartCode = (code: number): boolean =>
+  (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code >= 0x80
+
+const isValidCssIdentifier = (value: string): boolean => {
+  if (!value) {
+    return false
+  }
+
+  let index = 0
+  if (value.charCodeAt(0) === 45) {
+    if (value.length === 1) {
+      return false
+    }
+    const secondCode = value.charCodeAt(1)
+    if (secondCode !== 45 && !isNameStartCode(secondCode)) {
+      return false
+    }
+    index = 2
+  } else if (!isNameStartCode(value.charCodeAt(0))) {
+    return false
+  } else {
+    index = 1
+  }
+
+  for (; index < value.length; index++) {
+    const code = value.charCodeAt(index)
+    if (!isNameStartCode(code) && code !== 45 && (code < 48 || code > 57)) {
+      return false
+    }
+  }
+  return true
+}
+
+const createClassName = (label: string, style: string, classNameSlug?: ClassNameSlug): string => {
+  const hash = toHash(label + style)
+  if (!classNameSlug) {
+    return hash
+  }
+
+  const className = classNameSlug(hash, label, style)
+  if (typeof className === 'string' && isValidCssIdentifier(className)) {
+    return className
+  }
+  console.warn('Invalid CSS identifier from classNameSlug:', className)
+  return hash
+}
+
 const cssStringReStr: string = [
   '"(?:(?:\\\\[\\s\\S]|[^"\\\\])*)"', // double quoted string
 
@@ -154,14 +203,17 @@ export const buildStyleString = (
 
 export const cssCommon = (
   strings: TemplateStringsArray,
-  values: CssVariableType[]
+  values: CssVariableType[],
+  classNameSlug?: ClassNameSlug
 ): CssClassName => {
   let [label, thisStyleString, selectors, externalClassNames] = buildStyleString(strings, values)
   const isPseudoGlobal = isPseudoGlobalSelectorRe.exec(thisStyleString)
   if (isPseudoGlobal) {
     thisStyleString = isPseudoGlobal[1]
   }
-  const selector = (isPseudoGlobal ? PSEUDO_GLOBAL_SELECTOR : '') + toHash(label + thisStyleString)
+  const selector =
+    (isPseudoGlobal ? PSEUDO_GLOBAL_SELECTOR : '') +
+    createClassName(label, thisStyleString, classNameSlug)
   const className = (
     isPseudoGlobal ? selectors.map((s) => s[CLASS_NAME]) : [selector, ...externalClassNames]
   ).join(' ')
@@ -196,12 +248,13 @@ export const cxCommon = (
 
 export const keyframesCommon = (
   strings: TemplateStringsArray,
-  ...values: CssVariableType[]
+  values: CssVariableType[],
+  classNameSlug?: ClassNameSlug
 ): CssClassName => {
   const [label, styleString] = buildStyleString(strings, values)
   return {
     [SELECTOR]: '',
-    [CLASS_NAME]: `@keyframes ${toHash(label + styleString)}`,
+    [CLASS_NAME]: `@keyframes ${createClassName(label, styleString, classNameSlug)}`,
     [STYLE_STRING]: styleString,
     [SELECTORS]: [],
     [EXTERNAL_CLASS_NAMES]: [],
@@ -209,34 +262,43 @@ export const keyframesCommon = (
 }
 
 type ViewTransitionType = {
-  (strings: TemplateStringsArray, values: CssVariableType[]): CssClassName
-  (content: CssClassName): CssClassName
-  (): CssClassName
+  (
+    strings: TemplateStringsArray,
+    values: CssVariableType[],
+    classNameSlug?: ClassNameSlug
+  ): CssClassName
+  (content: CssClassName, values: CssVariableType[], classNameSlug?: ClassNameSlug): CssClassName
+  (strings: undefined, values: CssVariableType[], classNameSlug?: ClassNameSlug): CssClassName
 }
 
 let viewTransitionNameIndex = 0
 export const viewTransitionCommon: ViewTransitionType = ((
   strings: TemplateStringsArray | CssClassName | undefined,
-  values: CssVariableType[]
+  values: CssVariableType[],
+  classNameSlug?: ClassNameSlug
 ): CssClassName => {
   if (!strings) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     strings = [`/* h-v-t ${viewTransitionNameIndex++} */`] as any
   }
   const content = Array.isArray(strings)
-    ? cssCommon(strings as TemplateStringsArray, values)
+    ? cssCommon(strings as TemplateStringsArray, values, classNameSlug)
     : (strings as CssClassName)
 
   const transitionName = content[CLASS_NAME]
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const res = cssCommon(['view-transition-name:', ''] as any, [transitionName])
+  const res: CssClassName = {
+    [SELECTOR]: transitionName,
+    [CLASS_NAME]: transitionName,
+    [STYLE_STRING]: `view-transition-name:${transitionName}`,
+    [SELECTORS]: [],
+    [EXTERNAL_CLASS_NAMES]: [],
+  }
 
   content[CLASS_NAME] = PSEUDO_GLOBAL_SELECTOR + content[CLASS_NAME]
   content[STYLE_STRING] = content[STYLE_STRING].replace(
     /(?<=::view-transition(?:[a-z-]*)\()(?=\))/g,
     transitionName
   )
-  res[CLASS_NAME] = res[SELECTOR] = transitionName
   res[SELECTORS] = [...content[SELECTORS], content]
 
   return res

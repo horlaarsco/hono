@@ -7,6 +7,7 @@ import type { JSXNode } from '..'
 import { Style, createCssContext, css, rawCssString } from '../../helper/css'
 import { minify } from '../../helper/css/common'
 import { renderTest } from '../../helper/css/common.case.test'
+import { createCssContext as createDomCssContext } from './css'
 import { render } from '.'
 
 describe('Style and css for jsx/dom', () => {
@@ -85,6 +86,44 @@ describe('Style and css for jsx/dom', () => {
     expect(root.innerHTML).toBe(
       '<div><style id="hono-css">color:red</style><div class="css-3142110215">red</div></div>'
     )
+  })
+
+  it('uses customized names consistently in the DOM context', async () => {
+    const calls: [string, string, string][] = []
+    const { css, keyframes, Style } = createDomCssContext({
+      id: 'custom-dom',
+      classNameSlug: (hash, label, style) => {
+        calls.push([hash, label, style])
+        return label || hash
+      },
+    })
+    const animation = keyframes`/*fade*/ from { opacity: 0 } to { opacity: 1 }`
+    const className = css`
+      /*button*/
+      animation: ${animation};
+      color: red;
+    `
+
+    render(
+      <div>
+        <Style />
+        <div class={className} />
+      </div>,
+      root
+    )
+    await Promise.resolve()
+
+    expect(calls).toEqual([
+      [expect.stringMatching(/^css-\d+$/), 'fade', 'from{opacity:0}to{opacity:1}'],
+      [expect.stringMatching(/^css-\d+$/), 'button', 'animation:fade;color:red'],
+    ])
+    expect(root.innerHTML).toBe(
+      '<div><style id="custom-dom"></style><div class="button"></div></div>'
+    )
+    expect(root.querySelector('style')?.sheet?.cssRules[0].cssText).toBe(
+      '.button {animation: fade; color: red;}'
+    )
+    expect(root.querySelector('style')?.sheet?.cssRules[1].cssText).toContain('@keyframes fade')
   })
 })
 
